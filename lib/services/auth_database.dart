@@ -1,4 +1,3 @@
-// lib/services/auth_database.dart
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 
@@ -21,7 +20,7 @@ class AuthDatabase {
 
     return await openDatabase(
       path,
-      version: 3, // increment version if schema changes
+      version: 3,
       onCreate: _createDB,
       onUpgrade: _upgradeDB,
     );
@@ -32,7 +31,7 @@ class AuthDatabase {
     const idType = 'INTEGER PRIMARY KEY AUTOINCREMENT';
     const textType = 'TEXT NOT NULL';
     const nullableText = 'TEXT';
-
+    // stars: a rating stored as REAL, default 0.0.
     await db.execute('''
       CREATE TABLE users (
         id $idType,
@@ -43,7 +42,8 @@ class AuthDatabase {
         address $nullableText,
         bio $nullableText,
         dateOfBirth $nullableText,
-        profilePicture $nullableText
+        profilePicture $nullableText,
+        stars REAL DEFAULT 0.0
       )
     ''');
   }
@@ -65,6 +65,17 @@ class AuthDatabase {
       'users',
       where: 'email = ?',
       whereArgs: [email],
+    );
+    return result.isNotEmpty ? result.first : null;
+  }
+
+  // Get a user by their id.
+  Future<Map<String, dynamic>?> getUserById(int id) async {
+    final db = await instance.database;
+    final result = await db.query(
+      'users',
+      where: 'id = ?',
+      whereArgs: [id],
     );
     return result.isNotEmpty ? result.first : null;
   }

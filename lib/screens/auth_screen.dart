@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'main_page.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../services/mock_backend.dart'; // Adjust the path if necessary
@@ -75,10 +76,10 @@ class _AuthScreenState extends State<AuthScreen> {
             ),
           );
         } else {
-          // Handle login: navigate to your main screen.
+        // Handle login: navigate to your main screen.
           Navigator.pushReplacement(
             context,
-            MaterialPageRoute(builder: (_) => const MainScreen()),
+            MaterialPageRoute(builder: (_) => const MainPage()),
           );
         }
       } else {

@@ -12,6 +12,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:http/http.dart' as http;
 import '../services/auth_database.dart';
+import 'main_page.dart';
 
 class ProfileCreationScreen extends StatefulWidget {
   final Map<String, dynamic> user;
@@ -49,7 +50,7 @@ class _ProfileCreationScreenState extends State<ProfileCreationScreen> {
           'https://api-adresse.data.gouv.fr/search/?q=${Uri.encodeComponent(query)}&limit=5';
       final response = await http.get(Uri.parse(url)).timeout(
         const Duration(seconds: 5),
-        onTimeout: () => throw Exception('Délai de connexion dépassé'),
+        onTimeout: () => throw Exception('Connexion Timeout'),
       );
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -58,13 +59,13 @@ class _ProfileCreationScreenState extends State<ProfileCreationScreen> {
         return features.map((f) => f['properties']['label'] as String).toList();
       } else {
         if (kDebugMode) {
-          print('Erreur API: ${response.statusCode}');
+          print('API Error: ${response.statusCode}');
         }
         return [];
       }
     } catch (e) {
       if (kDebugMode) {
-        print('Exception lors de la récupération des adresses: $e');
+        print('Error fetching address: $e');
       }
       return [];
     }
@@ -159,7 +160,12 @@ class _ProfileCreationScreenState extends State<ProfileCreationScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Profile updated successfully!')),
         );
-      } else {
+        // Go To Main Page
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (_) => const MainPage()),
+        );
+      } else if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Failed to update profile.')),
         );

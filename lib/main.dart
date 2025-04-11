@@ -2,8 +2,10 @@
 import 'package:flutter/material.dart';
 import 'screens/splash_screen.dart';
 
+final RouteObserver<PageRoute> routeObserver = RouteObserver<PageRoute>();
+
 void main() {
-  runApp(UberChefApp());
+  runApp(const UberChefApp());
 }
 
 class UberChefApp extends StatelessWidget {
@@ -17,7 +19,8 @@ class UberChefApp extends StatelessWidget {
       theme: ThemeData(
         primarySwatch: Colors.blue,
       ),
-      home: SplashScreen(),
+      navigatorObservers: [routeObserver],
+      home: const SplashScreen(),
     );
   }
 }
