@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "349991228194",
+    "project_id": "uberchef-b77fe",
+    "storage_bucket": "uberchef-b77fe.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:349991228194:android:6f1ed285e40b3e92dd4b7b",
+        "android_client_info": {
+          "package_name": "com.yoya.uberchef.frontend"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBAX7YGH7D61aJ6qC_dXxU-TtLoNH4fM5M"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
