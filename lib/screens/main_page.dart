@@ -63,6 +63,10 @@ class _MainPageState extends State<MainPage>
     setState(() => _isLoading = true);
 
     try {
+      if (kDebugMode) {
+        print('Début du chargement des données utilisateur');
+      }
+
       // Récupération des données utilisateur
       final currentUser = _userService.currentUser;
       if (kDebugMode) {
@@ -72,14 +76,63 @@ class _MainPageState extends State<MainPage>
       }
 
       if (currentUser == null && mounted) {
+        if (kDebugMode) {
+          print('Aucun utilisateur connecté, redirection vers AuthScreen');
+        }
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(builder: (context) => const AuthScreen()),
         );
         return;
       }
 
+      // Mécanisme de timeout pour éviter le blocage indéfini
+      bool timeoutOccurred = false;
+      Future.delayed(const Duration(seconds: 15)).then((_) {
+        if (_isLoading && mounted) {
+          timeoutOccurred = true;
+          if (kDebugMode) {
+            print('TIMEOUT: Chargement du profil trop long, continuation avec profil par défaut');
+          }
+          // Forcer la continuation si toujours en chargement après 15 secondes
+          setState(() {
+            _isLoading = false;
+            if (user == null && currentUser != null) {
+              // Créer un profil minimal pour éviter les crashs
+              user = {
+                'id': currentUser.uid,
+                'name': currentUser.displayName ?? 'Utilisateur',
+                'email': currentUser.email ?? '',
+                'verified': false,
+                'memberSince': DateTime.now().toString().substring(0, 10),
+              };
+            }
+          });
+        }
+      });
+
       // D'abord, essayer de récupérer le profil par ID
-      user = await _userService.getCurrentUserProfile();
+      if (kDebugMode) {
+        print('Tentative de récupération du profil par ID');
+      }
+
+      try {
+        // Tentative avec timeout interne
+        user = await _userService.getCurrentUserProfile()
+            .timeout(const Duration(seconds: 10), onTimeout: () {
+          if (kDebugMode) {
+            print('TIMEOUT: getCurrentUserProfile() a pris trop de temps');
+          }
+          return null;
+        });
+
+        if (kDebugMode) {
+          print('Résultat de getCurrentUserProfile: ${user != null ? "Profil trouvé" : "Profil non trouvé"}');
+        }
+      } catch (e) {
+        if (kDebugMode) {
+          print('Erreur lors de la récupération du profil par ID: $e');
+        }
+      }
 
       if (user == null && currentUser?.email != null) {
         // Si aucun profil n'est trouvé par ID, essayer par email
@@ -90,8 +143,8 @@ class _MainPageState extends State<MainPage>
         }
 
         try {
-          // Cette méthode doit être implémentée dans UserService
-          user = await _userService.getProfileByEmail(currentUser!.email!);
+          user = await _userService.getProfileByEmail(currentUser!.email!)
+              .timeout(const Duration(seconds: 5));
 
           if (user != null) {
             if (kDebugMode) {
@@ -100,12 +153,8 @@ class _MainPageState extends State<MainPage>
               );
             }
 
-            // Mise à jour de l'ID dans le profil pour le synchroniser avec l'utilisateur actuel
             user!['id'] = currentUser.uid;
             await _userService.createOrUpdateProfile(user!);
-            if (kDebugMode) {
-              print('Profil synchronisé avec nouvel ID: ${currentUser.uid}');
-            }
           }
         } catch (e) {
           if (kDebugMode) {
@@ -115,12 +164,11 @@ class _MainPageState extends State<MainPage>
       }
 
       // Si toujours aucun profil trouvé, créer un nouveau
-      if (user == null && currentUser != null) {
+      if (user == null && currentUser != null && !timeoutOccurred) {
         if (kDebugMode) {
           print('Création d\'un nouveau profil pour: ${currentUser.uid}');
         }
 
-        // Créer un profil de base avec les informations disponibles
         final Map<String, dynamic> basicProfile = {
           'id': currentUser.uid,
           'name': currentUser.displayName ?? 'Utilisateur',
@@ -138,23 +186,34 @@ class _MainPageState extends State<MainPage>
           'memberSince': DateTime.now().toString().substring(0, 10),
         };
 
-        // Enregistrer ce profil de base
-        await _userService.createOrUpdateProfile(basicProfile);
-
-        // Recharger les données
-        user = await _userService.getCurrentUserProfile();
+        try {
+          await _userService.createOrUpdateProfile(basicProfile)
+              .timeout(const Duration(seconds: 5));
+          user = basicProfile;
+        } catch (e) {
+          if (kDebugMode) {
+            print('Erreur lors de la création du profil: $e');
+          }
+          user = basicProfile; // Utiliser le profil même si l'enregistrement échoue
+        }
       }
 
-      if (kDebugMode && user != null) {
-        print(
-          'Profil final chargé: ${user!['name']} (${user!['email']}) - ID: ${user!['id']}',
-        );
+      // Log du résultat final
+      if (kDebugMode) {
+        if (user != null) {
+          print('Profil final chargé: ${user!['name']} (${user!['email']})');
+        } else {
+          print('Aucun profil n\'a pu être chargé ou créé');
+        }
       }
     } catch (e) {
       if (kDebugMode) {
-        print('Erreur lors du chargement des données: $e');
+        print('Erreur générale lors du chargement des données: $e');
       }
     } finally {
+      if (kDebugMode) {
+        print('Fin de la méthode _loadUserData');
+      }
       if (mounted) {
         setState(() => _isLoading = false);
       }
