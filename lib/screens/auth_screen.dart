@@ -1,8 +1,10 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../services/firebase_auth/firebase_auth.dart';
 import 'main_page.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../services/mock_backend.dart';
 import 'profile_creation_screen.dart';
 import 'package:flutter/services.dart';
 
@@ -39,7 +41,39 @@ class _AuthScreenState extends State<AuthScreen> {
   bool _rememberMe = false;
 
   // Instance of the upgraded mock backend (using SQLite)
-  final MockBackend _backend = MockBackend();
+  final FirebaseAuthService _backend = FirebaseAuthService();
+
+  @override
+  void initState() {
+    super.initState();
+    _checkIfUserIsLoggedIn();
+  }
+
+  Future<void> _checkIfUserIsLoggedIn() async {
+    final prefs = await SharedPreferences.getInstance();
+    final bool rememberMe = prefs.getBool('rememberMe') ?? false;
+
+    if (rememberMe && FirebaseAuth.instance.currentUser != null) {
+      if (!mounted) return;
+
+      // Naviguez directement vers la page principale
+      Navigator.of(context).pushReplacement(
+        PageRouteBuilder(
+          pageBuilder: (_, animation, __) => const MainPage(),
+          transitionsBuilder: (_, animation, __, child) {
+            return FadeTransition(
+              opacity: animation,
+              child: ScaleTransition(
+                scale: Tween<double>(begin: 0.95, end: 1.0).animate(animation),
+                child: child,
+              ),
+            );
+          },
+          transitionDuration: const Duration(milliseconds: 600),
+        ),
+      );
+    }
+  }
 
   void _switchFormType() {
     setState(() {
@@ -119,6 +153,12 @@ class _AuthScreenState extends State<AuthScreen> {
           _emailController.text,
           _passwordController.text,
         );
+
+        // Si connexion réussie et "Remember Me" est coché
+        if (response['success'] == true && _rememberMe) {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setBool('rememberMe', true);
+        }
       } else {
         response = await _backend.signUp(
           _emailController.text,
@@ -130,6 +170,58 @@ class _AuthScreenState extends State<AuthScreen> {
         if (kDebugMode) {
           print(response['message']);
           print('Token: ${response['token']}');
+
+          // Vérifier si l'email est vérifié (pour la connexion)
+          if (_formType == AuthFormType.login &&
+              response['message']?.contains('Email not verified') == true) {
+
+            showDialog(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                title: Text('Email non vérifié', style: GoogleFonts.poppins()),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Veuillez vérifier votre email pour continuer.'),
+                    const SizedBox(height: 12),
+                    Text('Vérifiez votre boîte de réception et vos spams.'),
+                  ],
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                    },
+                    child: Text('OK'),
+                  ),
+                  TextButton(
+                    onPressed: () async {
+                      Navigator.of(ctx).pop();
+                      // Envoyer à nouveau l'email de vérification
+                      try {
+                        await FirebaseAuth.instance.currentUser?.sendEmailVerification();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Email de vérification envoyé'),
+                            backgroundColor: Colors.green,
+                          ),
+                        );
+                      } catch (e) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Erreur: $e'),
+                            backgroundColor: Colors.redAccent,
+                          ),
+                        );
+                      }
+                    },
+                    child: Text('Renvoyer l\'email'),
+                  ),
+                ],
+              ),
+            );
+          }
         }
         if (!mounted) return;
 
@@ -142,24 +234,75 @@ class _AuthScreenState extends State<AuthScreen> {
         HapticFeedback.mediumImpact();
 
         if (_formType == AuthFormType.signup) {
-          // Navigate to profile creation with the newly created user record.
-          Navigator.pushReplacement(
-            context,
-            PageRouteBuilder(
-              pageBuilder: (_, animation, __) => ProfileCreationScreen(user: response['user']),
-              transitionsBuilder: (_, animation, __, child) {
-                return FadeTransition(
-                  opacity: animation,
-                  child: SlideTransition(
-                    position: Tween<Offset>(
-                      begin: const Offset(0, 0.1),
-                      end: Offset.zero,
-                    ).animate(animation),
-                    child: child,
+          // Montrer la boîte de dialogue de vérification d'email
+          showDialog(
+            context: context,
+            barrierDismissible: false,
+            builder: (ctx) => AlertDialog(
+              title: Text('Vérifiez votre email', style: GoogleFonts.poppins(fontWeight: FontWeight.bold)),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Un lien de vérification a été envoyé à votre adresse email.', style: GoogleFonts.lato()),
+                  const SizedBox(height: 12),
+                  Text('Veuillez vérifier votre boîte de réception et confirmer votre email pour finaliser votre inscription.', style: GoogleFonts.lato()),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () async {
+                    // Renvoyer l'email de vérification
+                    try {
+                      await FirebaseAuth.instance.currentUser?.sendEmailVerification();
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('Email de vérification renvoyé'),
+                          backgroundColor: Colors.green,
+                        ),
+                      );
+                    } catch (e) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('Erreur: $e'),
+                          backgroundColor: Colors.redAccent,
+                        ),
+                      );
+                    }
+                  },
+                  child: Text('Renvoyer l\'email', style: GoogleFonts.lato(color: Colors.orangeAccent)),
+                ),
+                ElevatedButton(
+                  onPressed: () {
+                    Navigator.of(ctx).pop();
+                    // Naviguer vers la page de création de profil
+                    Navigator.pushReplacement(
+                      context,
+                      PageRouteBuilder(
+                        pageBuilder: (_, animation, __) => ProfileCreationScreen(user: response['user']),
+                        transitionsBuilder: (_, animation, __, child) {
+                          return FadeTransition(
+                            opacity: animation,
+                            child: SlideTransition(
+                              position: Tween<Offset>(
+                                begin: const Offset(0, 0.1),
+                                end: Offset.zero,
+                              ).animate(animation),
+                              child: child,
+                            ),
+                          );
+                        },
+                        transitionDuration: const Duration(milliseconds: 600),
+                      ),
+                    );
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.orangeAccent,
+                    foregroundColor: Colors.black,
                   ),
-                );
-              },
-              transitionDuration: const Duration(milliseconds: 600),
+                  child: Text('Continuer', style: GoogleFonts.lato(fontWeight: FontWeight.bold)),
+                ),
+              ],
             ),
           );
         } else {
@@ -445,11 +588,31 @@ class _AuthScreenState extends State<AuthScreen> {
                                     ),
                                     const Spacer(),
                                     TextButton(
-                                      onPressed: () {
-                                        if (kDebugMode) {
-                                          print('Forgot Password');
+                                      onPressed: () async {
+                                        if (_emailController.text.isEmpty) {
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            SnackBar(content: Text('Veuillez entrer votre adresse e-mail')),
+                                          );
+                                          return;
                                         }
-                                        // Animation et retour haptique
+
+                                        setState(() {
+                                          _isLoading = true;
+                                        });
+
+                                        final response = await _backend.sendPasswordReset(_emailController.text);
+
+                                        setState(() {
+                                          _isLoading = false;
+                                        });
+
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(
+                                            content: Text(response['message']),
+                                            backgroundColor: response['success'] ? Colors.green : Colors.redAccent,
+                                            behavior: SnackBarBehavior.floating,
+                                          ),
+                                        );
                                         HapticFeedback.lightImpact();
                                       },
                                       style: TextButton.styleFrom(
@@ -525,10 +688,56 @@ class _AuthScreenState extends State<AuthScreen> {
                                 _buildSocialButton(
                                   label: 'Google',
                                   icon: Icons.g_mobiledata,
-                                  onPressed: () {
-                                    if (kDebugMode) {
-                                      print('Google Sign In');
+                                  onPressed: () async {
+                                    setState(() {
+                                      _isLoading = true;
+                                    });
+
+                                    final response = await _backend.signInWithGoogle();
+
+                                    setState(() {
+                                      _isLoading = false;
+                                    });
+
+                                    if (response['success']) {
+                                      if (!mounted) return;
+
+                                      HapticFeedback.mediumImpact();
+
+                                      Navigator.pushReplacement(
+                                        context,
+                                        PageRouteBuilder(
+                                          pageBuilder: (_, animation, __) => const MainPage(),
+                                          transitionsBuilder: (_, animation, __, child) {
+                                            return FadeTransition(
+                                              opacity: animation,
+                                              child: ScaleTransition(
+                                                scale: Tween<double>(begin: 0.95, end: 1.0).animate(animation),
+                                                child: child,
+                                              ),
+                                            );
+                                          },
+                                          transitionDuration: const Duration(milliseconds: 600),
+                                        ),
+                                      );
+                                    } else {
+                                      if (!mounted) return;
+
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Row(
+                                            children: [
+                                              const Icon(Icons.error_outline, color: Colors.white),
+                                              const SizedBox(width: 16),
+                                              Expanded(child: Text(response['message'])),
+                                            ],
+                                          ),
+                                          backgroundColor: Colors.redAccent,
+                                          behavior: SnackBarBehavior.floating,
+                                        ),
+                                      );
                                     }
+
                                     HapticFeedback.lightImpact();
                                   },
                                   backgroundColor: Colors.white.withOpacity(0.1),

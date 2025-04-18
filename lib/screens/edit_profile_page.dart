@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../services/UserService.dart';
+
 
 class EditProfilePage extends StatefulWidget {
   final Map<String, dynamic> userData;
@@ -129,12 +131,6 @@ class _EditProfilePageState extends State<EditProfilePage> {
       });
 
       try {
-        // Ici, vous implementeriez la connexion à votre base de données
-        // pour sauvegarder les modifications
-
-        // Simulons une opération asynchrone
-        await Future.delayed(const Duration(seconds: 1));
-
         // Créez un nouveau Map avec les informations mises à jour
         final updatedData = Map<String, dynamic>.from(widget.userData);
         updatedData['name'] = _nameController.text;
@@ -144,11 +140,26 @@ class _EditProfilePageState extends State<EditProfilePage> {
         updatedData['bio'] = _bioController.text;
         updatedData['profilePicture'] = _profileImagePath;
 
-        // Dans une vraie application, vous appelleriez votre service pour mettre à jour les données
-        // Exemple: await AuthDatabase.instance.updateUser(updatedData);
+        // Mettre à jour les préférences
+        updatedData['preferences'] = Map<String, bool>.from(_preferences);
 
-        // Retourner les données mises à jour à la page précédente
-        Navigator.pop(context, updatedData);
+        // Appel à votre service pour mettre à jour les données
+        final userService = UserService(); // Importez et initialisez votre service
+        final userId = widget.userData['id']; // Assurez-vous que l'ID est disponible
+
+        final success = await userService.createOrUpdateProfile(updatedData);
+
+        if (success) {
+          // Recharger les données fraîches depuis la base de données
+          final updatedUser = await userService.getUserProfile(userId, forceRefresh: true);
+
+          // Retourner les données mises à jour à la page précédente
+          Navigator.pop(context, updatedUser);
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Échec de la mise à jour du profil')),
+          );
+        }
       } catch (e) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Erreur lors de l\'enregistrement: $e')),

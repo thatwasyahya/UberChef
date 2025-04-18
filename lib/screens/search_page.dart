@@ -5,13 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../main.dart';
-import '../services/offers_database.dart';
-import '../services/auth_database.dart';
+import '../services/UserService.dart';
+import '../services/firebase_offers_service.dart';
 import '../widgets/shimmer_effect.dart';
 
 class Offer {
-  final int id;
-  final int userId;
+  final String id; // Changer de int à String
+  final String userId; // Changer de int à String
   final String image;
   final String time;
   final String address;
@@ -35,7 +35,33 @@ class Offer {
   });
 
   factory Offer.fromMap(Map<String, dynamic> json) => Offer(
-    id: json['id'],
+    id: json['id'] is String ? json['id'] : json['id'].toString(),
+    userId:
+        json['userId'] is String ? json['userId'] : json['userId'].toString(),
+    image: json['image'],
+    time: json['time'],
+    address: json['address'],
+    persons:
+        json['persons'] is int
+            ? json['persons']
+            : int.parse(json['persons'].toString()),
+    meal: json['meal'],
+    price:
+        json['price'] is double
+            ? json['price']
+            : double.parse(json['price'].toString()),
+    description: json['description'],
+    tags:
+        json['tags'] != null
+            ? (json['tags'] is String
+                ? List<String>.from(jsonDecode(json['tags']))
+                : List<String>.from(json['tags']))
+            : null,
+  );
+
+  // Ajoutez cette méthode pour Firestore
+  factory Offer.fromFirestore(Map<String, dynamic> json, String docId) => Offer(
+    id: docId,
     userId: json['userId'],
     image: json['image'],
     time: json['time'],
@@ -44,13 +70,20 @@ class Offer {
     meal: json['meal'],
     price: json['price'].toDouble(),
     description: json['description'],
-    tags:
-        json['tags'] != null
-            ? json['tags'] is String
-                ? List<String>.from(jsonDecode(json['tags']))
-                : List<String>.from(json['tags'])
-            : ['Fait maison', 'Local'],
+    tags: json['tags'] != null ? List<String>.from(json['tags']) : null,
   );
+
+  Map<String, dynamic> toMap() => {
+    'userId': userId,
+    'image': image,
+    'time': time,
+    'address': address,
+    'persons': persons,
+    'meal': meal,
+    'price': price,
+    'description': description,
+    'tags': tags,
+  };
 }
 
 class SwipeableCard extends StatefulWidget {
@@ -82,7 +115,7 @@ class _SwipeableCardState extends State<SwipeableCard>
   double _swipeProgress = 0.0;
   String _swipeDirection = '';
   double _scale = 1.0;
-  bool _isDragging = false;
+
 
   // Seuil adapté pour un meilleur swipe
   late double _swipeThreshold;
@@ -259,7 +292,6 @@ class _SwipeableCardState extends State<SwipeableCard>
       onPanStart: (details) {
         if (_isDetailExpanded) return;
         setState(() {
-          _isDragging = true;
         });
         HapticFeedback.lightImpact();
       },
@@ -274,9 +306,6 @@ class _SwipeableCardState extends State<SwipeableCard>
       onPanEnd: (details) {
         if (_isDetailExpanded) return;
 
-        setState(() {
-          _isDragging = false;
-        });
 
         // Calcul de la vélocité et décision de swipe plus précis
         final velocity = details.velocity.pixelsPerSecond.dx;
@@ -539,7 +568,7 @@ class _SwipeableCardState extends State<SwipeableCard>
                                 children: [
                                   // User info
                                   FutureBuilder<Map<String, dynamic>?>(
-                                    future: AuthDatabase.instance.getUserById(
+                                    future: UserService().getUserProfile(
                                       widget.offer.userId,
                                     ),
                                     builder: (context, snapshot) {
@@ -570,36 +599,65 @@ class _SwipeableCardState extends State<SwipeableCard>
                                             ],
                                           ),
                                         );
+                                      } else if (snapshot.hasError) {
+                                        return Padding(
+                                          padding: const EdgeInsets.all(8.0),
+                                          child: Text(
+                                            'Erreur de chargement',
+                                            style: GoogleFonts.montserrat(
+                                              color: Colors.red,
+                                            ),
+                                          ),
+                                        );
                                       } else if (snapshot.hasData &&
                                           snapshot.data != null) {
                                         final user = snapshot.data!;
+                                        final String displayName =
+                                            user['name'] ?? 'Chef Anonyme';
+                                        final String firstLetter =
+                                            displayName.isNotEmpty
+                                                ? displayName
+                                                    .substring(0, 1)
+                                                    .toUpperCase()
+                                                : '?';
+
                                         return Row(
                                           children: [
-                                            CircleAvatar(
-                                              radius: 20,
-                                              backgroundColor:
-                                                  Colors.deepOrange.shade100,
-                                              child: Text(
-                                                (user['name'] as String)
+                                            user['photoUrl'] != null &&
+                                                    user['photoUrl']
+                                                        .toString()
                                                         .isNotEmpty
-                                                    ? user['name']
-                                                        .substring(0, 1)
-                                                        .toUpperCase()
-                                                    : '?',
-                                                style: GoogleFonts.montserrat(
-                                                  fontWeight: FontWeight.bold,
-                                                  color: Colors.deepOrange,
-                                                  fontSize: 16,
+                                                ? CircleAvatar(
+                                                  radius: 20,
+                                                  backgroundImage: NetworkImage(
+                                                    user['photoUrl'],
+                                                  ),
+                                                )
+                                                : CircleAvatar(
+                                                  radius: 20,
+                                                  backgroundColor:
+                                                      Colors
+                                                          .deepOrange
+                                                          .shade100,
+                                                  child: Text(
+                                                    firstLetter,
+                                                    style:
+                                                        GoogleFonts.montserrat(
+                                                          fontWeight:
+                                                              FontWeight.bold,
+                                                          color:
+                                                              Colors.deepOrange,
+                                                          fontSize: 16,
+                                                        ),
+                                                  ),
                                                 ),
-                                              ),
-                                            ),
                                             const SizedBox(width: 12),
                                             Column(
                                               crossAxisAlignment:
                                                   CrossAxisAlignment.start,
                                               children: [
                                                 Text(
-                                                  user['name'],
+                                                  displayName,
                                                   style: GoogleFonts.montserrat(
                                                     fontWeight: FontWeight.w600,
                                                     fontSize: 16,
@@ -680,7 +738,15 @@ class _SwipeableCardState extends State<SwipeableCard>
                                           ],
                                         );
                                       } else {
-                                        return const SizedBox();
+                                        return Padding(
+                                          padding: const EdgeInsets.all(8.0),
+                                          child: Text(
+                                            'Aucune donnée utilisateur',
+                                            style: GoogleFonts.montserrat(
+                                              color: Colors.grey,
+                                            ),
+                                          ),
+                                        );
                                       }
                                     },
                                   ),
@@ -903,10 +969,10 @@ class _SearchPageState extends State<SearchPage>
 
     try {
       if (kDebugMode) {
-        print('Chargement des offres...');
+        print('Chargement des offres depuis Firebase...');
       }
 
-      final data = await OffersDatabase.instance.getAllOffers();
+      final data = await FirebaseOffersService.instance.getAllOffers();
       if (kDebugMode) {
         print('Offres récupérées: ${data.length}');
       }
@@ -917,8 +983,8 @@ class _SearchPageState extends State<SearchPage>
           print('Aucune offre trouvée, création d\'offres de démonstration');
         }
 
-        await _insertDummyOffers();
-        final newData = await OffersDatabase.instance.getAllOffers();
+        await FirebaseOffersService.instance.insertDummyOffers();
+        final newData = await FirebaseOffersService.instance.getAllOffers();
 
         if (kDebugMode) {
           print('Nouvelles offres récupérées: ${newData.length}');
@@ -945,7 +1011,7 @@ class _SearchPageState extends State<SearchPage>
       _applyFilters();
     } catch (e) {
       if (kDebugMode) {
-        print('ERREUR lors du chargement des offres: $e');
+        print('ERREUR lors du chargement des offres Firebase: $e');
       }
 
       // Gestion d'erreur améliorée
@@ -955,7 +1021,7 @@ class _SearchPageState extends State<SearchPage>
             children: [
               const Icon(Icons.error_outline, color: Colors.white),
               const SizedBox(width: 10),
-              Expanded(child: Text('Erreur: $e')),
+              Expanded(child: Text('Erreur de chargement: $e')),
             ],
           ),
           backgroundColor: Colors.red.shade700,
@@ -1033,97 +1099,6 @@ class _SearchPageState extends State<SearchPage>
     });
 
     _refreshAnimationController.forward(from: 0);
-  }
-
-  Future<void> _insertDummyOffers() async {
-    if (kDebugMode) {
-      print('Insertion d\'offres de démonstration...');
-    }
-
-    final List<Map<String, dynamic>> dummyOffers = [
-      {
-        'userId': 1,
-        'image': 'assets/kitchen.jpg',
-        'time': '18:30',
-        'address': '123 Rue de Paris, Paris',
-        'persons': 4,
-        'meal': 'Pizza Napolitaine',
-        'price': 20.0,
-        'description':
-            'Délicieuse pizza napolitaine avec mozzarella di bufala, sauce tomate maison et basilic frais. Cuite au four à bois traditionnel pour une pâte croustillante et moelleuse.',
-        'tags': jsonEncode(['Italien', 'Fait maison']),
-      },
-      {
-        'userId': 1,
-        'image': 'assets/kitchen1.jpg',
-        'time': '12:00',
-        'address': '456 Avenue de Lyon, Lyon',
-        'persons': 2,
-        'meal': 'Pasta al Tartufo',
-        'price': 15.0,
-        'description':
-            'Pâtes fraîches préparées par un chef expert avec truffe noire et parmesan affiné 24 mois. Une explosion de saveurs pour les amateurs de cuisine italienne authentique.',
-        'tags': jsonEncode(['Italien', 'Gourmet']),
-      },
-      {
-        'userId': 1,
-        'image': 'assets/default_meal.jpg',
-        'time': '19:00',
-        'address': '789 Boulevard de Marseille, Marseille',
-        'persons': 6,
-        'meal': 'Couscous Royal',
-        'price': 25.0,
-        'description':
-            'Un couscous traditionnel préparé selon une recette familiale avec agneau, poulet, merguez et légumes de saison. Portion généreuse idéale pour un repas convivial.',
-        'tags': jsonEncode(['Maghrébin', 'Fait maison']),
-      },
-      {
-        'userId': 1,
-        'image': 'assets/profile_placeholder.png',
-        'time': '20:30',
-        'address': '101 Rue du Faubourg, Paris',
-        'persons': 2,
-        'meal': 'Sushi Assortiment',
-        'price': 30.0,
-        'description':
-            'Plateau de 18 pièces de sushi fraîchement préparés avec du poisson de qualité sashimi. Accompagné de wasabi, gingembre mariné et sauce soja.',
-        'tags': jsonEncode(['Japonais', 'Poisson']),
-      },
-      {
-        'userId': 1,
-        'image': 'assets/kitchen.jpg',
-        'time': '12:30',
-        'address': '202 Avenue des Champs, Paris',
-        'persons': 3,
-        'meal': 'Paëlla Valenciana',
-        'price': 18.0,
-        'description':
-            'Authentique paëlla espagnole avec riz safrané, fruits de mer, poulet et légumes. Un plat familial coloré et savoureux pour voyager en Espagne depuis chez vous.',
-        'tags': jsonEncode(['Espagnol', 'Fruits de mer']),
-      },
-    ];
-
-    int insertedCount = 0;
-
-    try {
-      for (final offerData in dummyOffers) {
-        final id = await OffersDatabase.instance.createOffer(offerData);
-        if (id != null) insertedCount++;
-
-        if (kDebugMode) {
-          print('Insertion offre: ${offerData['meal']} => ID: $id');
-        }
-      }
-
-      if (kDebugMode) {
-        print('$insertedCount offres factices insérées avec succès');
-      }
-    } catch (e) {
-      if (kDebugMode) {
-        print('ERREUR lors de l\'insertion des offres : $e');
-      }
-      rethrow; // Propager l'erreur pour permettre la gestion en amont
-    }
   }
 
   @override
@@ -1348,15 +1323,15 @@ class _SearchPageState extends State<SearchPage>
     }
   }
 
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: isLoading
-          ? _buildLoadingState()
-          : filteredOffers.isEmpty
-          ? _buildEmptyState()
-          : _buildOffersList(),
+      body:
+          isLoading
+              ? _buildLoadingState()
+              : filteredOffers.isEmpty
+              ? _buildEmptyState()
+              : _buildOffersList(),
     );
   }
 

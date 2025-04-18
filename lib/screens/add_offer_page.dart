@@ -3,13 +3,15 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
-import '../services/offers_database.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import '../services/firebase_offers_service.dart';
 
 class AddOfferPage extends StatefulWidget {
-  final int userId; // The id of the currently logged-in user.
-  const AddOfferPage({super.key, required this.userId});
+  const AddOfferPage({super.key});
 
   @override
   State<AddOfferPage> createState() => _AddOfferPageState();
@@ -23,7 +25,9 @@ class _AddOfferPageState extends State<AddOfferPage> {
   final TextEditingController _mealController = TextEditingController();
   final TextEditingController _priceController = TextEditingController();
   final TextEditingController _descriptionController = TextEditingController();
+  final List<String> _tags = [];
 
+  bool _isLoading = false;
   File? _offerImage;
   final ImagePicker _picker = ImagePicker();
 
@@ -37,35 +41,101 @@ class _AddOfferPageState extends State<AddOfferPage> {
     }
   }
 
+  Future<String?> _uploadImageToStorage(File imageFile) async {
+    try {
+      // Obtenir l'ID de l'utilisateur actuel
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null) return null;
+
+      // Créer une référence unique pour l'image
+      final fileName = 'offer_${DateTime.now().millisecondsSinceEpoch}.jpg';
+      final storageRef = FirebaseStorage.instance.ref()
+          .child('offers_images')
+          .child(uid)
+          .child(fileName);
+
+      // Télécharger l'image
+      await storageRef.putFile(imageFile);
+
+      // Obtenir l'URL de téléchargement
+      return await storageRef.getDownloadURL();
+    } catch (e) {
+      if (kDebugMode) {
+        print('Erreur lors du téléchargement de l\'image: $e');
+      }
+      return null;
+    }
+  }
+
   Future<void> _submitOffer() async {
-    if (_formKey.currentState!.validate() && _offerImage != null) {
+    if (!_formKey.currentState!.validate()) {
+      return;
+    }
+
+    if (_offerImage == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Veuillez sélectionner une image de votre cuisine')),
+      );
+      return;
+    }
+
+    setState(() => _isLoading = true);
+
+    try {
+      // Télécharger l'image vers Firebase Storage
+      final imageUrl = await _uploadImageToStorage(_offerImage!);
+
+      if (imageUrl == null) {
+        throw Exception('Échec du téléchargement de l\'image');
+      }
+
       final newOffer = {
-        'userId': widget.userId,
-        'image': _offerImage!.path,
+        'userId': FirebaseAuth.instance.currentUser?.uid,
+        'image': imageUrl,
         'time': _timeController.text,
         'address': _addressController.text,
         'persons': int.tryParse(_personsController.text) ?? 1,
         'meal': _mealController.text,
         'price': double.tryParse(_priceController.text) ?? 0.0,
         'description': _descriptionController.text,
+        'tags': _tags.isNotEmpty ? _tags : null,
       };
 
-      final result = await OffersDatabase.instance.createOffer(newOffer);
-      if (result > 0 && mounted) {
+      final result = await FirebaseOffersService.instance.createOffer(newOffer);
+
+      if (result != null && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Offer published successfully!')),
+          const SnackBar(content: Text('Offre publiée avec succès!')),
         );
         Navigator.pop(context);
       } else {
+        throw Exception('Échec de la création de l\'offre');
+      }
+    } catch (e) {
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to publish offer.')),
+          SnackBar(content: Text('Erreur: ${e.toString()}')),
         );
       }
-    } else if (_offerImage == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select a kitchen image.')),
-      );
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
+  }
+
+  void _addTag(String tag) {
+    if (tag.isNotEmpty && !_tags.contains(tag)) {
+      setState(() {
+        _tags.add(tag);
+      });
+    }
+  }
+
+  void _removeTag(String tag) {
+    setState(() {
+      _tags.remove(tag);
+    });
   }
 
   @override
@@ -129,9 +199,9 @@ class _AddOfferPageState extends State<AddOfferPage> {
                   ),
                   const SizedBox(height: 16),
 
-                  // Image selection with improved UI
+                  // Image selection
                   GestureDetector(
-                    onTap: _pickOfferImage,
+                    onTap: _isLoading ? null : _pickOfferImage,
                     child: Container(
                       height: 220,
                       width: double.infinity,
@@ -284,13 +354,18 @@ class _AddOfferPageState extends State<AddOfferPage> {
                         : null,
                   ),
 
+                  const SizedBox(height: 16),
+
+                  // Tags section
+                  _buildTagsSection(),
+
                   const SizedBox(height: 32),
 
                   // Submit button
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton(
-                      onPressed: _submitOffer,
+                      onPressed: _isLoading ? null : _submitOffer,
                       style: ElevatedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 16),
                         backgroundColor: Colors.deepOrange,
@@ -300,7 +375,16 @@ class _AddOfferPageState extends State<AddOfferPage> {
                           borderRadius: BorderRadius.circular(16),
                         ),
                       ),
-                      child: Row(
+                      child: _isLoading
+                          ? const SizedBox(
+                        height: 24,
+                        width: 24,
+                        child: CircularProgressIndicator(
+                          color: Colors.white,
+                          strokeWidth: 2.0,
+                        ),
+                      )
+                          : Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           const Icon(Icons.publish, size: 24),
@@ -323,6 +407,76 @@ class _AddOfferPageState extends State<AddOfferPage> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildTagsSection() {
+    final TextEditingController tagController = TextEditingController();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Tags (optionnel)',
+          style: GoogleFonts.lato(
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            color: Colors.grey.shade700,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: tagController,
+                decoration: InputDecoration(
+                  hintText: 'ex: Fait maison, Bio...',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  isDense: true,
+                ),
+                onSubmitted: (value) {
+                  _addTag(value);
+                  tagController.clear();
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            ElevatedButton(
+              onPressed: () {
+                _addTag(tagController.text);
+                tagController.clear();
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.deepOrange,
+                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: const Text('Ajouter'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: _tags.map((tag) {
+            return Chip(
+              label: Text(tag),
+              deleteIcon: const Icon(
+                Icons.close,
+                size: 16,
+              ),
+              onDeleted: () => _removeTag(tag),
+              backgroundColor: Colors.deepOrange.withOpacity(0.2),
+            );
+          }).toList(),
+        ),
+      ],
     );
   }
 

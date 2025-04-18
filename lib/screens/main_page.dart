@@ -1,8 +1,11 @@
 // lib/screens/main_page.dart
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../services/UserService.dart';
+import 'auth_screen.dart';
 import 'search_page.dart';
 import 'historique_page.dart';
 import 'messages_page.dart';
@@ -11,25 +14,22 @@ import 'add_offer_page.dart';
 
 class MainPage extends StatefulWidget {
   const MainPage({super.key});
+
   @override
   State<MainPage> createState() => _MainPageState();
 }
 
-class _MainPageState extends State<MainPage> with SingleTickerProviderStateMixin {
-  int _currentIndex = 0;
-  late AnimationController _animationController;
-  final List<String> _titles = ['Recherche', 'Historique', 'Messages', 'Profil'];
-
-  final List<Widget> _pages = const [
-    SearchPage(),
-    HistoriquePage(),
-    MessagesPage(),
-    ProfilePage(userId: 1),
-  ];
+class _MainPageState extends State<MainPage>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  final UserService _userService = UserService();
+  Map<String, dynamic>? user;
+  bool _isLoading = true;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _loadUserData();
     _animationController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 300),
@@ -37,7 +37,165 @@ class _MainPageState extends State<MainPage> with SingleTickerProviderStateMixin
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshUserData();
+    }
+    super.didChangeAppLifecycleState(state);
+  }
+
+  Future<void> _refreshUserData() async {
+    try {
+      final freshUserData = await _userService.getCurrentUserProfile();
+      if (freshUserData != null && mounted) {
+        setState(() {
+          user = freshUserData;
+        });
+      }
+    } catch (e) {
+      if (kDebugMode) {
+        print('Erreur lors du rafraîchissement des données: $e');
+      }
+    }
+  }
+
+  Future<void> _loadUserData() async {
+    setState(() => _isLoading = true);
+
+    try {
+      // Récupération des données utilisateur
+      final currentUser = _userService.currentUser;
+      if (kDebugMode) {
+        print(
+          'Chargement du profil pour utilisateur: ${currentUser?.uid} - ${currentUser?.email}',
+        );
+      }
+
+      if (currentUser == null && mounted) {
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (context) => const AuthScreen()),
+        );
+        return;
+      }
+
+      // D'abord, essayer de récupérer le profil par ID
+      user = await _userService.getCurrentUserProfile();
+
+      if (user == null && currentUser?.email != null) {
+        // Si aucun profil n'est trouvé par ID, essayer par email
+        if (kDebugMode) {
+          print(
+            'Profil non trouvé par ID, recherche par email: ${currentUser!.email}',
+          );
+        }
+
+        try {
+          // Cette méthode doit être implémentée dans UserService
+          user = await _userService.getProfileByEmail(currentUser!.email!);
+
+          if (user != null) {
+            if (kDebugMode) {
+              print(
+                'Profil trouvé par email: ${user!['email']} avec ID: ${user!['id']}',
+              );
+            }
+
+            // Mise à jour de l'ID dans le profil pour le synchroniser avec l'utilisateur actuel
+            user!['id'] = currentUser.uid;
+            await _userService.createOrUpdateProfile(user!);
+            if (kDebugMode) {
+              print('Profil synchronisé avec nouvel ID: ${currentUser.uid}');
+            }
+          }
+        } catch (e) {
+          if (kDebugMode) {
+            print('Erreur lors de la recherche par email: $e');
+          }
+        }
+      }
+
+      // Si toujours aucun profil trouvé, créer un nouveau
+      if (user == null && currentUser != null) {
+        if (kDebugMode) {
+          print('Création d\'un nouveau profil pour: ${currentUser.uid}');
+        }
+
+        // Créer un profil de base avec les informations disponibles
+        final Map<String, dynamic> basicProfile = {
+          'id': currentUser.uid,
+          'name': currentUser.displayName ?? 'Utilisateur',
+          'email': currentUser.email ?? '',
+          'photoUrl': currentUser.photoURL,
+          'phone': '',
+          'address': '',
+          'bio': 'Aucune bio fournie.',
+          'verified': false,
+          'mealsCompleted': 0,
+          'dateOfBirth': '',
+          'profileImagePath': '',
+          'createdAt': DateTime.now().millisecondsSinceEpoch,
+          'updatedAt': DateTime.now().millisecondsSinceEpoch,
+          'memberSince': DateTime.now().toString().substring(0, 10),
+        };
+
+        // Enregistrer ce profil de base
+        await _userService.createOrUpdateProfile(basicProfile);
+
+        // Recharger les données
+        user = await _userService.getCurrentUserProfile();
+      }
+
+      if (kDebugMode && user != null) {
+        print(
+          'Profil final chargé: ${user!['name']} (${user!['email']}) - ID: ${user!['id']}',
+        );
+      }
+    } catch (e) {
+      if (kDebugMode) {
+        print('Erreur lors du chargement des données: $e');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  int _currentIndex = 0;
+  late AnimationController _animationController;
+  final List<String> _titles = [
+    'Recherche',
+    'Historique',
+    'Messages',
+    'Profil',
+  ];
+
+  // Dans _MainPageState
+  void updateUserData(Map<String, dynamic> updatedUser) {
+    setState(() {
+      user = updatedUser;
+    });
+  }
+
+  // Modifiez la méthode _getPages() pour passer cette fonction
+  List<Widget> _getPages() {
+    final String _ = _userService.currentUserId ?? '';
+
+    return [
+      const SearchPage(),
+      const HistoriquePage(),
+      const MessagesPage(),
+      ProfilePage(
+        userId: _userService.currentUserId!,
+        userData: user,
+        onUserDataUpdated: updateUserData, // Ajoutez ce paramètre
+      ),
+    ];
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _animationController.dispose();
     super.dispose();
   }
@@ -111,11 +269,7 @@ class _MainPageState extends State<MainPage> with SingleTickerProviderStateMixin
               child: Stack(
                 alignment: Alignment.center,
                 children: [
-                  Icon(
-                    icon,
-                    color: itemColor,
-                    size: isSelected ? 28 : 24,
-                  ),
+                  Icon(icon, color: itemColor, size: isSelected ? 28 : 24),
                   // Badge de notification pour l'onglet Messages
                   if (index == 2 && _hasUnreadMessages())
                     Positioned(
@@ -179,9 +333,10 @@ class _MainPageState extends State<MainPage> with SingleTickerProviderStateMixin
               duration: const Duration(milliseconds: 200),
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                border: isSelected
-                    ? Border.all(color: Colors.deepOrange, width: 2)
-                    : null,
+                border:
+                    isSelected
+                        ? Border.all(color: Colors.deepOrange, width: 2)
+                        : null,
               ),
               padding: const EdgeInsets.all(2),
               child: const CircleAvatar(
@@ -216,6 +371,15 @@ class _MainPageState extends State<MainPage> with SingleTickerProviderStateMixin
 
   @override
   Widget build(BuildContext context) {
+    if (_isLoading) {
+      return const Scaffold(
+        body: Center(
+          child: CircularProgressIndicator(color: Colors.deepOrange),
+        ),
+      );
+    }
+    final List<Widget> pages = _getPages();
+
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.white,
@@ -267,23 +431,18 @@ class _MainPageState extends State<MainPage> with SingleTickerProviderStateMixin
       body: AnimatedSwitcher(
         duration: const Duration(milliseconds: 300),
         transitionBuilder: (Widget child, Animation<double> animation) {
-          return FadeTransition(
-            opacity: animation,
-            child: child,
-          );
+          return FadeTransition(opacity: animation, child: child);
         },
         child: KeyedSubtree(
           key: ValueKey<int>(_currentIndex),
-          child: _pages[_currentIndex],
+          child: pages[_currentIndex],
         ),
       ),
       floatingActionButton: FloatingActionButton(
         backgroundColor: Colors.deepOrange,
         elevation: 6,
         splashColor: Colors.orange[200],
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(30),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
         child: const Icon(Icons.add, color: Colors.white, size: 30),
         onPressed: () {
           // Effet visuel au clic
@@ -292,7 +451,7 @@ class _MainPageState extends State<MainPage> with SingleTickerProviderStateMixin
           // Navigation vers la page d'ajout d'offre
           Navigator.push(
             context,
-            MaterialPageRoute(builder: (context) => const AddOfferPage(userId: 1)),
+            MaterialPageRoute(builder: (context) => const AddOfferPage()),
           );
         },
       ),

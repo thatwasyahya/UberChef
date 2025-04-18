@@ -1,14 +1,23 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart'; // À ajouter dans pubspec.yaml
-import '../services/auth_database.dart';
+import '../services/UserService.dart';
 import 'edit_profile_page.dart'; // À créer
 
 class ProfilePage extends StatefulWidget {
-  final int userId;
+  final String userId;
+  final Map<String, dynamic>? userData;
+  final Function(Map<String, dynamic>)?
+  onUserDataUpdated; // Ajoutez ce paramètre
 
-  const ProfilePage({super.key, required this.userId});
+  const ProfilePage({
+    super.key,
+    required this.userId,
+    this.userData,
+    this.onUserDataUpdated,
+  });
 
   @override
   State<ProfilePage> createState() => _ProfilePageState();
@@ -18,6 +27,7 @@ class _ProfilePageState extends State<ProfilePage> {
   Map<String, dynamic>? user;
   bool isLoading = true;
   bool _expanded = false;
+  final UserService _userService = UserService(); // Instance du service
   final List<Map<String, dynamic>> _reviews = [
     {
       'name': 'Sarah L.',
@@ -38,58 +48,101 @@ class _ProfilePageState extends State<ProfilePage> {
   @override
   void initState() {
     super.initState();
-    _loadUserData();
+
+    // Utiliser les données passées si disponibles sinon charger depuis Firebase
+    if (widget.userData != null) {
+      setState(() {
+        user = widget.userData;
+        isLoading = false;
+      });
+      if (kDebugMode) {
+        print('Utilisation des données utilisateur préchargées');
+      }
+    } else {
+      _loadUserData();
+    }
   }
 
   Future<void> _loadUserData() async {
     try {
-      final userData = await AuthDatabase.instance.getUserById(widget.userId);
+      if (kDebugMode) {
+        print('Chargement du profil pour userId: ${widget.userId}');
+      }
+
+      // Vérifier si l'ID est valide
+      if (widget.userId.isEmpty) {
+        if (kDebugMode) {
+          print('Error: userId vide');
+        }
+        return;
+      }
+
+      final userData = await _userService.getUserProfile(widget.userId);
+      if (kDebugMode) {
+        print('Données récupérées: $userData');
+      }
+
+      setState(() {
+        user = userData;
+        isLoading = false;
+      });
+    } catch (e) {
+      if (kDebugMode) {
+        print('Erreur de chargement: $e');
+      }
+      setState(() => isLoading = false);
+    }
+  }
+
+  Future<void> _refreshUserData() async {
+    setState(() => isLoading = true);
+
+    try {
+      // Forcer le rechargement depuis le serveur
+      final userData = await _userService.getUserProfile(
+        widget.userId,
+        forceRefresh: true,
+      );
+
       if (mounted) {
         setState(() {
           user = userData;
           isLoading = false;
-
-          // Ajoutons des données fictives pour la démonstration si elles n'existent pas
-          user ??= {
-            'name': 'Claire Martin',
-            'stars': 4.8,
-            'email': 'claire.martin@example.com',
-            'phone': '+33 6 12 34 56 78',
-            'address': 'Lyon, France',
-            'bio':
-                'Passionnée de cuisine et de voyages, je suis toujours à la recherche de nouvelles saveurs à partager !',
-            'verified': true,
-            'memberSince': 'Mai 2022',
-            'ridesCompleted': 36,
-            'profilePicture': 'assets/profile_placeholder.png',
-          };
         });
+        print('Profil rechargé avec succès: $userData');
       }
     } catch (e) {
+      print('Erreur lors du rafraîchissement: $e');
       if (mounted) {
-        setState(() {
-          isLoading = false;
-        });
+        setState(() => isLoading = false);
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('Erreur de chargement: $e')));
+        ).showSnackBar(SnackBar(content: Text('Erreur de rechargement: $e')));
       }
     }
   }
 
   ImageProvider _getProfileImage() {
-    if (user == null || user!['profilePicture'] == null) {
+    if (user == null ||
+        (user!['photoUrl'] == null && user!['profilePicture'] == null)) {
       return const AssetImage('assets/profile_placeholder.png');
     }
 
-    final String path = user!['profilePicture'];
+    final String? url = user!['photoUrl'];
+    final String? path = user!['profilePicture'];
 
-    if (path.startsWith('assets/')) {
-      return AssetImage(path);
-    } else {
-      // Éviction du cache pour forcer le rechargement de l'image
-      return FileImage(File(path))..evict();
+    if (url != null && url.startsWith('http')) {
+      // Image Firebase Storage
+      return NetworkImage(url);
+    } else if (path != null) {
+      if (path.startsWith('assets/')) {
+        return AssetImage(path);
+      } else {
+        return FileImage(File(path))..evict();
+      }
     }
+
+    return const AssetImage('assets/profile_placeholder.png');
   }
 
   void _showImageSourceDialog() {
@@ -122,28 +175,44 @@ class _ProfilePageState extends State<ProfilePage> {
                         imageQuality: 80,
                         maxWidth: 800,
                       );
+
                       if (image != null && mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Chargement de l\'image en cours...'),
+                            duration: Duration(seconds: 1),
+                          ),
+                        );
+
+                        // Mettre à jour l'UI immédiatement
                         setState(() {
                           if (user != null) {
-                            if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Chargement de l\'image en cours...'),
-                                  duration: Duration(milliseconds: 500),
-                                ),
-                              );
-                            }
                             user!['profilePicture'] = image.path;
-                            // Force le widget à se reconstruire pour afficher la nouvelle image
-                            setState(() {});
                           }
                         });
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Photo mise à jour avec succès'),
-                            ),
+
+                        // Envoyer à Firebase
+                        if (user != null) {
+                          await _userService.createOrUpdateProfile({
+                            'id': widget.userId.toString(),
+                            'profilePicture': image.path,
+                          });
+
+                          // Recharger les données pour obtenir l'URL mise à jour
+                          final updatedUser = await _userService.getUserProfile(
+                            widget.userId.toString(),
                           );
+                          if (mounted && updatedUser != null) {
+                            setState(() {
+                              user = updatedUser;
+                            });
+
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Photo mise à jour avec succès'),
+                              ),
+                            );
+                          }
                         }
                       }
                     } catch (e) {
@@ -174,26 +243,46 @@ class _ProfilePageState extends State<ProfilePage> {
                         preferredCameraDevice: CameraDevice.front,
                       );
                       if (photo != null && mounted) {
-                        setState(() {
-                          // Ajout d'un indicateur de chargement
-                          if (mounted) {
+                        // Ajout d'un indicateur de chargement
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Chargement de l\'image en cours...',
+                              ),
+                              duration: Duration(milliseconds: 500),
+                            ),
+                          );
+                          setState(() {
+                            if (user != null) {
+                              user!['profilePicture'] = photo.path;
+                            }
+                          });
+                        }
+
+                        // Envoyer à Firebase
+                        if (user != null) {
+                          await _userService.createOrUpdateProfile({
+                            'id': widget.userId.toString(),
+                            'profilePicture': photo.path,
+                          });
+
+                          // Recharger les données pour obtenir l'URL mise à jour
+                          final updatedUser = await _userService.getUserProfile(
+                            widget.userId.toString(),
+                          );
+                          if (mounted && updatedUser != null) {
+                            setState(() {
+                              user = updatedUser;
+                            });
+
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
-                                content: Text(
-                                    'Chargement de l\'image en cours...'),
-                                duration: Duration(milliseconds: 500),
+                                content: Text('Photo mise à jour avec succès'),
                               ),
                             );
-                            user!['profilePicture'] = photo.path;
-                            // Force le widget à se reconstruire pour afficher la nouvelle image
-                            setState(() {});
                           }
-                        });
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Photo mise à jour avec succès'),
-                          ),
-                        );
+                        }
                       }
                     } catch (e) {
                       if (mounted) {
@@ -244,9 +333,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       backgroundColor: Colors.transparent,
                       expandedHeight: 100,
                       pinned: false,
-                      flexibleSpace: FlexibleSpaceBar(
-                        background: Container(),
-                      ),
+                      flexibleSpace: FlexibleSpaceBar(background: Container()),
                     ),
                     SliverList(
                       delegate: SliverChildListDelegate([
@@ -264,7 +351,6 @@ class _ProfilePageState extends State<ProfilePage> {
               ),
     );
   }
-
 
   Widget _buildProfileHeader() {
     return Stack(
@@ -649,13 +735,44 @@ class _ProfilePageState extends State<ProfilePage> {
                     borderRadius: BorderRadius.circular(8),
                   ),
                 ),
-                onPressed: () {
-                  setState(() {
-                    if (user != null) {
-                      user!['bio'] = controller.text;
-                    }
-                  });
+                onPressed: () async {
                   Navigator.pop(context);
+
+                  // Afficher un indicateur de chargement
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Enregistrement en cours...'),
+                        duration: Duration(milliseconds: 500),
+                      ),
+                    );
+                  }
+
+                  // Mise à jour sur Firebase
+                  final success = await _userService.updateUserFields(
+                    widget.userId,
+                    {'bio': controller.text},
+                  );
+
+                  if (mounted) {
+                    if (success) {
+                      // Forcer le rechargement des données depuis le serveur
+                      await _refreshUserData();
+
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Biographie mise à jour avec succès'),
+                        ),
+                      );
+                    } else {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Échec de la mise à jour'),
+                          backgroundColor: Colors.red,
+                        ),
+                      );
+                    }
+                  }
                 },
                 child: Text(
                   'Enregistrer',
@@ -791,6 +908,11 @@ class _ProfilePageState extends State<ProfilePage> {
                     setState(() {
                       user = updatedData;
                     });
+
+                    // Propager la mise à jour à MainPage
+                    if (widget.onUserDataUpdated != null) {
+                      widget.onUserDataUpdated!(updatedData);
+                    }
                   }
                 });
               },

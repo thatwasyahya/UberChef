@@ -13,7 +13,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:http/http.dart' as http;
 import 'package:lottie/lottie.dart';
-import '../services/auth_database.dart';
+import '../services/UserService.dart';
 import 'main_page.dart';
 
 class ProfileCreationScreen extends StatefulWidget {
@@ -26,7 +26,6 @@ class ProfileCreationScreen extends StatefulWidget {
 }
 
 class _ProfileCreationScreenState extends State<ProfileCreationScreen> with SingleTickerProviderStateMixin {
-  final _formKey = GlobalKey<FormState>();
 
   final TextEditingController _fullNameController = TextEditingController();
   final TextEditingController _phoneController = TextEditingController();
@@ -260,8 +259,7 @@ class _ProfileCreationScreenState extends State<ProfileCreationScreen> with Sing
               onPrimary: Colors.black,
               surface: Color(0xFF1E1E1E),
               onSurface: Colors.white,
-            ),
-            dialogBackgroundColor: const Color(0xFF121212),
+            ), dialogTheme: DialogThemeData(backgroundColor: const Color(0xFF121212)),
           ),
           child: child!,
         );
@@ -297,6 +295,9 @@ class _ProfileCreationScreenState extends State<ProfileCreationScreen> with Sing
     }
   }
 
+  // Dans la classe _ProfileCreationScreenState
+  final UserService _userService = UserService();
+
   Future<void> _submitProfile() async {
     if (!_formKeys[_currentStep].currentState!.validate()) return;
 
@@ -304,28 +305,36 @@ class _ProfileCreationScreenState extends State<ProfileCreationScreen> with Sing
     HapticFeedback.mediumImpact();
 
     try {
-      final updatedUser = {
-        'id': widget.user['id'],
-        'email': widget.user['email'],
+      // Récupérer l'ID utilisateur actuel
+      final String? uid = _userService.currentUserId;
+      if (uid == null) {
+        throw Exception('Aucun utilisateur authentifié trouvé');
+      }
+
+      // Construire les données du profil à mettre à jour
+      final Map<String, dynamic> userData = {
         'name': _fullNameController.text,
-        'password': widget.user['password'],
         'phone': _phoneController.text,
         'address': _addressController.text,
         'bio': _bioController.text,
-        'dateOfBirth': _selectedDate != null ? DateFormat('yyyy-MM-dd').format(_selectedDate!) : '',
-        'profilePicture': _profileImage?.path,
       };
 
-      final result = await AuthDatabase.instance.updateUser(updatedUser);
+      if (_selectedDate != null) {
+        userData['dateOfBirth'] = DateFormat('yyyy-MM-dd').format(_selectedDate!);
+      }
+
+      // Mettre à jour le profil dans Firebase Realtime Database
+      await _userService.updateUserProfile(uid, userData);
+
+      // Si une image de profil a été sélectionnée, enregistrer son chemin local
+      if (_profileImage != null) {
+        await _userService.updateUserProfile(uid, {'photoUrl': _profileImage!.path});
+      }
 
       if (!mounted) return;
 
-      if (result > 0) {
-        _showSuccessAnimation();
-      } else {
-        _showSnackBar('Échec de la mise à jour du profil', isError: true);
-        setState(() => _isLoading = false);
-      }
+      // Afficher l'animation de succès
+      _showSuccessAnimation();
     } catch (e) {
       if (!mounted) return;
       _showSnackBar('Erreur: $e', isError: true);
