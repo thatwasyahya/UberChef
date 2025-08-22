@@ -58,6 +58,38 @@ class UserService {
     }
   }
 
+  Future<bool> updateProfileImage(String uid, String imagePath) async {
+    try {
+      // Si c'est un chemin d'asset (pas un fichier)
+      if (imagePath.startsWith('assets/')) {
+        // Stocker le chemin de l'asset dans profilePicture, pas dans photoUrl
+        await updateUserProfile(uid, {
+          'profilePicture': imagePath,
+          'photoUrl': null // Effacer l'ancienne URL
+        });
+      } else {
+        // Pour les fichiers locaux (caméra/galerie), utiliser Firebase Storage
+        final File imageFile = File(imagePath);
+        final storageRef = _storage
+            .ref()
+            .child('profile_images')
+            .child('profile_$uid.png');
+
+        await storageRef.putFile(imageFile);
+        final String downloadURL = await storageRef.getDownloadURL();
+        await updateUserProfile(uid, {'photoUrl': downloadURL, 'profilePicture': null});
+      }
+
+      return true;
+    } catch (e) {
+      if (kDebugMode) {
+        print('Erreur lors de la mise à jour de l\'image de profil: $e');
+      }
+      return false;
+    }
+  }
+
+
   // Créer ou mettre à jour un profil utilisateur
   Future<bool> createOrUpdateProfile(Map<String, dynamic> userData) async {
     try {

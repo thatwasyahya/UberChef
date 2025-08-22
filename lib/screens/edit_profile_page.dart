@@ -1,10 +1,9 @@
-import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../services/UserService.dart';
-
 
 class EditProfilePage extends StatefulWidget {
   final Map<String, dynamic> userData;
@@ -48,7 +47,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
     _nameController = TextEditingController(text: widget.userData['name']);
     _emailController = TextEditingController(text: widget.userData['email']);
     _phoneController = TextEditingController(text: widget.userData['phone']);
-    _addressController = TextEditingController(text: widget.userData['address']);
+    _addressController = TextEditingController(
+      text: widget.userData['address'],
+    );
     _bioController = TextEditingController(text: widget.userData['bio']);
     _profileImagePath = widget.userData['profilePicture'];
   }
@@ -63,62 +64,77 @@ class _EditProfilePageState extends State<EditProfilePage> {
     super.dispose();
   }
 
-  Future<void> _pickImage(ImageSource source) async {
-    try {
-      final XFile? image = await _picker.pickImage(source: source);
-      if (image != null) {
-        setState(() {
-          _profileImagePath = image.path;
-        });
-      }
-    } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erreur lors de la sélection de l\'image: $e')),
-      );
-    }
-  }
 
   ImageProvider _getProfileImage() {
-    if (_profileImagePath == null) {
+    if (_profileImagePath == null || _profileImagePath!.isEmpty) {
       return const AssetImage('assets/profile_placeholder.png');
     }
 
-    if (_profileImagePath!.startsWith('assets/')) {
-      return AssetImage(_profileImagePath!);
-    } else {
-      return FileImage(File(_profileImagePath!));
-    }
+    // Puisque nous utilisons désormais uniquement des assets prédéfinis
+    return AssetImage(_profileImagePath!);
   }
 
-  void _showImageSourceDialog() {
+  void _showImageSelectionDialog() {
+    final List<String> predefinedAvatars = [
+      'assets/profile1.png',
+      'assets/profile2.png',
+      'assets/profile3.png',
+      'assets/profile4.png',
+      'assets/profile5.png',
+      'assets/profile6.png',
+      'assets/profile7.png',
+      'assets/profile8.png',
+      'assets/profile9.png',
+      'assets/profile10.png',
+      'assets/profile11.png',
+      'assets/profile12.png',
+      'assets/profile13.png',
+      'assets/profile14.png',
+      'assets/profile15.png',
+      'assets/profile16.png',
+      'assets/profile_placeholder.png',
+    ];
+
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text(
-          'Changer la photo de profil',
+          'Choisir un avatar',
           style: GoogleFonts.montserrat(fontWeight: FontWeight.bold),
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.photo_library, color: Colors.deepOrange),
-              title: Text('Galerie', style: GoogleFonts.montserrat()),
-              onTap: () {
-                Navigator.of(context).pop();
-                _pickImage(ImageSource.gallery);
-              },
+        content: SizedBox(
+          width: double.maxFinite,
+          child: GridView.builder(
+            shrinkWrap: true,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 3,
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
             ),
-            ListTile(
-              leading: const Icon(Icons.camera_alt, color: Colors.deepOrange),
-              title: Text('Caméra', style: GoogleFonts.montserrat()),
-              onTap: () {
-                Navigator.of(context).pop();
-                _pickImage(ImageSource.camera);
-              },
-            ),
-          ],
+            itemCount: predefinedAvatars.length,
+            itemBuilder: (context, index) {
+              return GestureDetector(
+                onTap: () {
+                  setState(() {
+                    _profileImagePath = predefinedAvatars[index];
+                  });
+                  Navigator.of(context).pop();
+                },
+                child: CircleAvatar(
+                  backgroundImage: AssetImage(predefinedAvatars[index]),
+                  backgroundColor: Colors.grey[200],
+                  child: _profileImagePath == predefinedAvatars[index]
+                      ? const CircleAvatar(
+                    backgroundColor: Colors.deepOrange,
+                    radius: 12,
+                    child: Icon(Icons.check, color: Colors.white, size: 16),
+                  )
+                      : null,
+                ),
+              );
+            },
+          ),
         ),
       ),
     );
@@ -138,20 +154,27 @@ class _EditProfilePageState extends State<EditProfilePage> {
         updatedData['phone'] = _phoneController.text;
         updatedData['address'] = _addressController.text;
         updatedData['bio'] = _bioController.text;
-        updatedData['profilePicture'] = _profileImagePath;
 
+        // S'assurer que le chemin d'asset est correctement enregistré dans les deux propriétés
+        updatedData['profilePicture'] = _profileImagePath;
+        updatedData['photoUrl'] = _profileImagePath; // Ajouter la même valeur pour photoUrl
         // Mettre à jour les préférences
         updatedData['preferences'] = Map<String, bool>.from(_preferences);
 
         // Appel à votre service pour mettre à jour les données
-        final userService = UserService(); // Importez et initialisez votre service
-        final userId = widget.userData['id']; // Assurez-vous que l'ID est disponible
+        final userService =
+            UserService(); // Importez et initialisez votre service
+        final userId =
+            widget.userData['id']; // Assurez-vous que l'ID est disponible
 
         final success = await userService.createOrUpdateProfile(updatedData);
 
         if (success) {
           // Recharger les données fraîches depuis la base de données
-          final updatedUser = await userService.getUserProfile(userId, forceRefresh: true);
+          final updatedUser = await userService.getUserProfile(
+            userId,
+            forceRefresh: true,
+          );
 
           // Retourner les données mises à jour à la page précédente
           Navigator.pop(context, updatedUser);
@@ -205,27 +228,30 @@ class _EditProfilePageState extends State<EditProfilePage> {
           ),
         ],
       ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: Colors.deepOrange))
-          : SingleChildScrollView(
-        padding: const EdgeInsets.all(16.0),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildProfileImageSection(),
-              const SizedBox(height: 24),
-              _buildPersonalInfoSection(),
-              const SizedBox(height: 24),
-              _buildBioSection(),
-              const SizedBox(height: 24),
-              _buildPreferencesSection(),
-              const SizedBox(height: 40),
-            ],
-          ),
-        ),
-      ),
+      body:
+          _isLoading
+              ? const Center(
+                child: CircularProgressIndicator(color: Colors.deepOrange),
+              )
+              : SingleChildScrollView(
+                padding: const EdgeInsets.all(16.0),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _buildProfileImageSection(),
+                      const SizedBox(height: 24),
+                      _buildPersonalInfoSection(),
+                      const SizedBox(height: 24),
+                      _buildBioSection(),
+                      const SizedBox(height: 24),
+                      _buildPreferencesSection(),
+                      const SizedBox(height: 40),
+                    ],
+                  ),
+                ),
+              ),
     );
   }
 
@@ -244,7 +270,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                 bottom: 0,
                 right: 0,
                 child: GestureDetector(
-                  onTap: _showImageSourceDialog,
+                  onTap: _showImageSelectionDialog,
                   child: Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
@@ -264,7 +290,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
           ),
           const SizedBox(height: 8),
           Text(
-            'Changer la photo',
+            'Choisir un avatar',
             style: GoogleFonts.montserrat(
               color: Colors.deepOrange,
               fontWeight: FontWeight.w500,

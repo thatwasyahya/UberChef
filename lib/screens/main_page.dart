@@ -1,4 +1,3 @@
-// lib/screens/main_page.dart
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -91,7 +90,9 @@ class _MainPageState extends State<MainPage>
         if (_isLoading && mounted) {
           timeoutOccurred = true;
           if (kDebugMode) {
-            print('TIMEOUT: Chargement du profil trop long, continuation avec profil par défaut');
+            print(
+              'TIMEOUT: Chargement du profil trop long, continuation avec profil par défaut',
+            );
           }
           // Forcer la continuation si toujours en chargement après 15 secondes
           setState(() {
@@ -117,16 +118,20 @@ class _MainPageState extends State<MainPage>
 
       try {
         // Tentative avec timeout interne
-        user = await _userService.getCurrentUserProfile()
-            .timeout(const Duration(seconds: 10), onTimeout: () {
-          if (kDebugMode) {
-            print('TIMEOUT: getCurrentUserProfile() a pris trop de temps');
-          }
-          return null;
-        });
+        user = await _userService.getCurrentUserProfile().timeout(
+          const Duration(seconds: 10),
+          onTimeout: () {
+            if (kDebugMode) {
+              print('TIMEOUT: getCurrentUserProfile() a pris trop de temps');
+            }
+            return null;
+          },
+        );
 
         if (kDebugMode) {
-          print('Résultat de getCurrentUserProfile: ${user != null ? "Profil trouvé" : "Profil non trouvé"}');
+          print(
+            'Résultat de getCurrentUserProfile: ${user != null ? "Profil trouvé" : "Profil non trouvé"}',
+          );
         }
       } catch (e) {
         if (kDebugMode) {
@@ -143,7 +148,8 @@ class _MainPageState extends State<MainPage>
         }
 
         try {
-          user = await _userService.getProfileByEmail(currentUser!.email!)
+          user = await _userService
+              .getProfileByEmail(currentUser!.email!)
               .timeout(const Duration(seconds: 5));
 
           if (user != null) {
@@ -187,14 +193,16 @@ class _MainPageState extends State<MainPage>
         };
 
         try {
-          await _userService.createOrUpdateProfile(basicProfile)
+          await _userService
+              .createOrUpdateProfile(basicProfile)
               .timeout(const Duration(seconds: 5));
           user = basicProfile;
         } catch (e) {
           if (kDebugMode) {
             print('Erreur lors de la création du profil: $e');
           }
-          user = basicProfile; // Utiliser le profil même si l'enregistrement échoue
+          user =
+              basicProfile; // Utiliser le profil même si l'enregistrement échoue
         }
       }
 
@@ -231,9 +239,19 @@ class _MainPageState extends State<MainPage>
 
   // Dans _MainPageState
   void updateUserData(Map<String, dynamic> updatedUser) {
+    if (kDebugMode) {
+      print('Mise à jour des données utilisateur: $updatedUser');
+    }
+
+    // Assurer que l'affichage et la base de données sont synchronisés
+    _userService.updateUserProfile(_userService.currentUserId!, updatedUser);
+
     setState(() {
       user = updatedUser;
     });
+
+    // Forcer un rafraîchissement après mise à jour
+    _refreshUserData();
   }
 
   // Modifiez la méthode _getPages() pour passer cette fonction
@@ -379,6 +397,52 @@ class _MainPageState extends State<MainPage>
     final bool isSelected = _currentIndex == index;
     final Color itemColor = isSelected ? Colors.deepOrange : Colors.grey;
 
+    // Méthode pour obtenir l'image de profil
+    ImageProvider _getProfileImage() {
+      if (user == null) {
+        if (kDebugMode) {
+          print('User est null, utilisation de l\'image par défaut');
+        }
+        return const AssetImage('assets/profile_placeholder.png');
+      }
+
+      final String? url = user!['photoUrl'];
+      final String? path = user!['profilePicture'];
+
+      if (kDebugMode) {
+        print('Données image: photoUrl=$url, profilePicture=$path');
+      }
+
+      // Priorité aux images d'assets (chemin local)
+      if (path != null && path.startsWith('assets/')) {
+        if (kDebugMode) {
+          print('Chargement depuis asset: $path');
+        }
+        return AssetImage(path);
+      }
+      // Puis essayer les URLs
+      else if (url != null && url.isNotEmpty) {
+        if (url.startsWith('http')) {
+          if (kDebugMode) {
+            print('Chargement depuis URL: $url');
+          }
+          return NetworkImage(url);
+        } else if (url.startsWith('assets/')) {
+          // Pour la compatibilité avec d'anciennes données
+          if (kDebugMode) {
+            print('Chargement depuis asset (ancien format): $url');
+          }
+          return AssetImage(url);
+        }
+      }
+
+      // Image par défaut si rien n'est trouvé
+      if (kDebugMode) {
+        print('Aucune image valide trouvée, utilisation de l\'image par défaut');
+      }
+      return const AssetImage('assets/profile_placeholder.png');
+    }
+
     return Expanded(
       child: InkWell(
         onTap: () => _onTabTapped(index),
@@ -392,15 +456,12 @@ class _MainPageState extends State<MainPage>
               duration: const Duration(milliseconds: 200),
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                border:
-                    isSelected
-                        ? Border.all(color: Colors.deepOrange, width: 2)
-                        : null,
+                border: isSelected ? Border.all(color: Colors.deepOrange, width: 2) : null,
               ),
               padding: const EdgeInsets.all(2),
-              child: const CircleAvatar(
+              child: CircleAvatar(
                 radius: 12,
-                backgroundImage: AssetImage('assets/profile_placeholder.png'),
+                backgroundImage: _getProfileImage(),
               ),
             ),
             const SizedBox(height: 4),

@@ -1,6 +1,8 @@
 import 'dart:io';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:frontend/screens/auth_screen.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart'; // À ajouter dans pubspec.yaml
 import '../services/UserService.dart';
@@ -131,10 +133,17 @@ class _ProfilePageState extends State<ProfilePage> {
     final String? url = user!['photoUrl'];
     final String? path = user!['profilePicture'];
 
-    if (url != null && url.startsWith('http')) {
-      // Image Firebase Storage
-      return NetworkImage(url);
-    } else if (path != null) {
+    if (url != null) {
+      if (url.startsWith('http')) {
+        // Image Firebase Storage
+        return NetworkImage(url);
+      } else if (url.startsWith('assets/')) {
+        // URL pointe vers un asset local
+        return AssetImage(url);
+      }
+    }
+
+    if (path != null) {
       if (path.startsWith('assets/')) {
         return AssetImage(path);
       } else {
@@ -160,6 +169,8 @@ class _ProfilePageState extends State<ProfilePage> {
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                _buildAvatarSelector(),
+                const Divider(height: 20),
                 ListTile(
                   leading: const Icon(
                     Icons.photo_library,
@@ -168,62 +179,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   title: Text('Galerie', style: GoogleFonts.montserrat()),
                   onTap: () async {
                     Navigator.of(context).pop();
-                    try {
-                      final ImagePicker picker = ImagePicker();
-                      final XFile? image = await picker.pickImage(
-                        source: ImageSource.gallery,
-                        imageQuality: 80,
-                        maxWidth: 800,
-                      );
-
-                      if (image != null && mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Chargement de l\'image en cours...'),
-                            duration: Duration(seconds: 1),
-                          ),
-                        );
-
-                        // Mettre à jour l'UI immédiatement
-                        setState(() {
-                          if (user != null) {
-                            user!['profilePicture'] = image.path;
-                          }
-                        });
-
-                        // Envoyer à Firebase
-                        if (user != null) {
-                          await _userService.createOrUpdateProfile({
-                            'id': widget.userId.toString(),
-                            'profilePicture': image.path,
-                          });
-
-                          // Recharger les données pour obtenir l'URL mise à jour
-                          final updatedUser = await _userService.getUserProfile(
-                            widget.userId.toString(),
-                          );
-                          if (mounted && updatedUser != null) {
-                            setState(() {
-                              user = updatedUser;
-                            });
-
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Photo mise à jour avec succès'),
-                              ),
-                            );
-                          }
-                        }
-                      }
-                    } catch (e) {
-                      if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('Erreur lors de la sélection: $e'),
-                          ),
-                        );
-                      }
-                    }
+                    _pickImageFromGallery();
                   },
                 ),
                 ListTile(
@@ -234,71 +190,173 @@ class _ProfilePageState extends State<ProfilePage> {
                   title: Text('Caméra', style: GoogleFonts.montserrat()),
                   onTap: () async {
                     Navigator.of(context).pop();
-                    try {
-                      final ImagePicker picker = ImagePicker();
-                      final XFile? photo = await picker.pickImage(
-                        source: ImageSource.camera,
-                        imageQuality: 80,
-                        maxWidth: 800,
-                        preferredCameraDevice: CameraDevice.front,
-                      );
-                      if (photo != null && mounted) {
-                        // Ajout d'un indicateur de chargement
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Chargement de l\'image en cours...',
-                              ),
-                              duration: Duration(milliseconds: 500),
-                            ),
-                          );
-                          setState(() {
-                            if (user != null) {
-                              user!['profilePicture'] = photo.path;
-                            }
-                          });
-                        }
-
-                        // Envoyer à Firebase
-                        if (user != null) {
-                          await _userService.createOrUpdateProfile({
-                            'id': widget.userId.toString(),
-                            'profilePicture': photo.path,
-                          });
-
-                          // Recharger les données pour obtenir l'URL mise à jour
-                          final updatedUser = await _userService.getUserProfile(
-                            widget.userId.toString(),
-                          );
-                          if (mounted && updatedUser != null) {
-                            setState(() {
-                              user = updatedUser;
-                            });
-
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Photo mise à jour avec succès'),
-                              ),
-                            );
-                          }
-                        }
-                      }
-                    } catch (e) {
-                      if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('Erreur lors de la capture: $e'),
-                          ),
-                        );
-                      }
-                    }
+                    _pickImageFromCamera();
                   },
                 ),
               ],
             ),
           ),
     );
+  }
+
+  Widget _buildAvatarSelector() {
+    // Liste des avatars prédéfinis
+    final List<String> avatars = [
+      'assets/profile1.png',
+      'assets/profile2.png',
+      'assets/profile3.png',
+      'assets/profile4.png',
+      'assets/profile5.png',
+      // Ajoutez plus d'avatars selon vos besoins
+    ];
+
+    return SizedBox(
+      height: 100,
+      child: GridView.builder(
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 4,
+          crossAxisSpacing: 10,
+          mainAxisSpacing: 10,
+        ),
+        itemCount: avatars.length,
+        itemBuilder: (context, index) {
+          return GestureDetector(
+            onTap: () async {
+              Navigator.of(context).pop();
+              _selectPredefinedAvatar(avatars[index]);
+            },
+            child: CircleAvatar(backgroundImage: AssetImage(avatars[index])),
+          );
+        },
+      ),
+    );
+  }
+
+Future<void> _selectPredefinedAvatar(String assetPath) async {
+  try {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Mise à jour de l\'avatar...'),
+        duration: Duration(seconds: 1),
+      ),
+    );
+
+    // Mettre à jour l'UI immédiatement
+    setState(() {
+      if (user != null) {
+        user!['profilePicture'] = assetPath;
+        user!['photoUrl'] = null; // Effacer l'ancienne URL
+      }
+    });
+
+    // Envoyer à Firebase
+    if (user != null) {
+      final success = await _userService.createOrUpdateProfile({
+        'id': widget.userId.toString(),
+        'profilePicture': assetPath,
+        'photoUrl': null
+      });
+
+      if (success) {
+        await _refreshUserData();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Avatar mis à jour avec succès')),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Échec de la mise à jour de l\'avatar'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  } catch (e) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Erreur: $e'), backgroundColor: Colors.red),
+    );
+  }
+}
+
+
+  Future<void> _pickImageFromGallery() async {
+    try {
+      final ImagePicker picker = ImagePicker();
+      final XFile? image = await picker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 80,
+        maxWidth: 800,
+      );
+
+      if (image != null && mounted) {
+        _processPickedImage(image);
+      }
+    } catch (e) {
+      _handleImageError(e);
+    }
+  }
+
+  Future<void> _pickImageFromCamera() async {
+    try {
+      final ImagePicker picker = ImagePicker();
+      final XFile? photo = await picker.pickImage(
+        source: ImageSource.camera,
+        imageQuality: 80,
+        maxWidth: 800,
+        preferredCameraDevice: CameraDevice.front,
+      );
+      if (photo != null && mounted) {
+        _processPickedImage(photo);
+      }
+    } catch (e) {
+      _handleImageError(e);
+    }
+  }
+
+  Future<void> _processPickedImage(XFile image) async {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Chargement de l\'image en cours...'),
+        duration: Duration(seconds: 1),
+      ),
+    );
+
+    // Mettre à jour l'UI immédiatement
+    setState(() {
+      if (user != null) {
+        user!['profilePicture'] = image.path;
+      }
+    });
+
+    // Envoyer à Firebase
+    if (user != null) {
+      await _userService.createOrUpdateProfile({
+        'id': widget.userId.toString(),
+        'profilePicture': image.path,
+      });
+
+      // Recharger les données pour obtenir l'URL mise à jour
+      final updatedUser = await _userService.getUserProfile(
+        widget.userId.toString(),
+      );
+      if (mounted && updatedUser != null) {
+        setState(() {
+          user = updatedUser;
+        });
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Photo mise à jour avec succès')),
+        );
+      }
+    }
+  }
+
+  void _handleImageError(dynamic e) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erreur lors de la sélection: $e')),
+      );
+    }
   }
 
   @override
@@ -928,6 +986,41 @@ class _ProfilePageState extends State<ProfilePage> {
               ),
               child: Text(
                 "Modifier mon profil de chef",
+                style: GoogleFonts.montserrat(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w500,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 20), // Espace entre les boutons
+          Center(
+            child: ElevatedButton(
+              onPressed: () async {
+                // Logique de déconnexion
+                try {
+                  await FirebaseAuth.instance.signOut();
+                  Navigator.of(context).pushAndRemoveUntil(
+                    MaterialPageRoute(builder: (context) => AuthScreen()),
+                    (route) => false,
+                  );
+                } catch (e) {
+                  print("Erreur lors de la déconnexion: $e");
+                }
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.deepOrange,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 30,
+                  vertical: 12,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: Text(
+                "Se déconnecter",
                 style: GoogleFonts.montserrat(
                   fontSize: 16,
                   fontWeight: FontWeight.w500,

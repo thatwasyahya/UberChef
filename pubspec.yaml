@@ -89,6 +89,22 @@ flutter:
     - assets/profile_placeholder.png
     - assets/kitchen.jpg
     - assets/kitchen1.jpg
+    - assets/profile1.png
+    - assets/profile2.png
+    - assets/profile3.png
+    - assets/profile4.png
+    - assets/profile5.png
+    - assets/profile6.png
+    - assets/profile7.png
+    - assets/profile8.png
+    - assets/profile9.png
+    - assets/profile10.png
+    - assets/profile11.png
+    - assets/profile12.png
+    - assets/profile13.png
+    - assets/profile14.png
+    - assets/profile15.png
+    - assets/profile16.png
 
   # To add assets to your application, add an assets section, like this:
   # assets:

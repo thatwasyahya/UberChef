@@ -52,6 +52,82 @@ class _ProfileCreationScreenState extends State<ProfileCreationScreen> with Sing
     GlobalKey<FormState>(),
     GlobalKey<FormState>(),
   ];
+  // Ajoutez ces variables dans la classe _ProfileCreationScreenState
+  String? _selectedProfileAsset;
+  final List<String> _profilePictures = [
+    'assets/profile1.png',
+    'assets/profile2.png',
+    'assets/profile3.png',
+    'assets/profile4.png',
+    'assets/profile5.png',
+    'assets/profile6.png',
+    'assets/profile7.png',
+    'assets/profile8.png',
+    'assets/profile9.png',
+    'assets/profile10.png',
+    'assets/profile11.png',
+    'assets/profile12.png',
+    'assets/profile13.png',
+    'assets/profile14.png',
+    'assets/profile15.png',
+    'assets/profile16.png',
+  ];
+
+// Méthode pour afficher la grille d'avatars
+  Widget _buildProfilePictureGrid() {
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 4,
+        crossAxisSpacing: 15,
+        mainAxisSpacing: 15,
+      ),
+      itemCount: _profilePictures.length,
+      itemBuilder: (context, index) {
+        final String asset = _profilePictures[index];
+        final bool isSelected = asset == _selectedProfileAsset;
+
+        return GestureDetector(
+          onTap: () {
+            setState(() {
+              _selectedProfileAsset = asset;
+            });
+            HapticFeedback.mediumImpact();
+          },
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: isSelected ? Colors.orangeAccent : Colors.transparent,
+                width: 3,
+              ),
+            ),
+            child: CircleAvatar(
+              backgroundImage: AssetImage(asset),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _showProfilePictureSelector() {
+    HapticFeedback.lightImpact();
+    // La sélection se fait directement via la grille maintenant
+    // Vous pouvez ajouter un défilement vers la grille
+    final scrollController = ScrollController();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (scrollController.hasClients) {
+        scrollController.animateTo(
+          200, // Position approximative de la grille
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeInOut,
+        );
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -323,13 +399,13 @@ class _ProfileCreationScreenState extends State<ProfileCreationScreen> with Sing
         userData['dateOfBirth'] = DateFormat('yyyy-MM-dd').format(_selectedDate!);
       }
 
+      // Si un avatar a été sélectionné, utiliser son chemin
+      if (_selectedProfileAsset != null) {
+        userData['photoUrl'] = _selectedProfileAsset;
+      }
+
       // Mettre à jour le profil dans Firebase Realtime Database
       await _userService.updateUserProfile(uid, userData);
-
-      // Si une image de profil a été sélectionnée, enregistrer son chemin local
-      if (_profileImage != null) {
-        await _userService.updateUserProfile(uid, {'photoUrl': _profileImage!.path});
-      }
 
       if (!mounted) return;
 
@@ -769,7 +845,7 @@ class _ProfileCreationScreenState extends State<ProfileCreationScreen> with Sing
           children: [
             const SizedBox(height: 20),
             Text(
-              'Ajoutez une photo de profil pour personnaliser votre compte',
+              'Choisissez une photo de profil',
               style: GoogleFonts.poppins(
                 fontSize: 16,
                 color: Colors.grey[400],
@@ -777,15 +853,16 @@ class _ProfileCreationScreenState extends State<ProfileCreationScreen> with Sing
               ),
               textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 40),
+            const SizedBox(height: 20),
+            // Affichage du profil sélectionné
             GestureDetector(
-              onTap: _pickProfilePicture,
+              onTap: _showProfilePictureSelector,
               child: Stack(
                 alignment: Alignment.center,
                 children: [
                   Container(
-                    width: 150,
-                    height: 150,
+                    width: 120,
+                    height: 120,
                     decoration: BoxDecoration(
                       color: Colors.grey.shade800.withOpacity(0.5),
                       shape: BoxShape.circle,
@@ -793,59 +870,59 @@ class _ProfileCreationScreenState extends State<ProfileCreationScreen> with Sing
                         color: Colors.orangeAccent,
                         width: 3,
                       ),
-                      image: _profileImage != null
+                      image: _selectedProfileAsset != null
                           ? DecorationImage(
-                        image: FileImage(_profileImage!),
+                        image: AssetImage(_selectedProfileAsset!),
                         fit: BoxFit.cover,
                       )
                           : null,
                     ),
-                    child: _profileImage == null
+                    child: _selectedProfileAsset == null
                         ? const Icon(
                       Icons.add_a_photo,
-                      size: 50,
+                      size: 40,
                       color: Colors.orangeAccent,
                     )
                         : null,
                   ),
-                  if (_profileImage != null)
-                    Positioned(
-                      bottom: 0,
-                      right: 0,
-                      child: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: Colors.orangeAccent,
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black26,
-                              blurRadius: 8,
-                              offset: const Offset(0, 3),
-                            ),
-                          ],
-                        ),
-                        child: const Icon(
-                          Icons.edit,
-                          color: Colors.white,
-                          size: 20,
-                        ),
+                  Positioned(
+                    bottom: 0,
+                    right: 0,
+                    child: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.orangeAccent,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black26,
+                            blurRadius: 8,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.edit,
+                        color: Colors.white,
+                        size: 20,
                       ),
                     ),
+                  ),
                 ],
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 15),
             Text(
-              _profileImage == null
-                  ? 'Touchez pour ajouter une photo'
-                  : 'Touchez pour modifier votre photo',
+              _selectedProfileAsset == null
+                  ? 'Touchez pour choisir un avatar'
+                  : 'Touchez pour modifier votre avatar',
               style: GoogleFonts.poppins(
                 fontSize: 14,
                 color: Colors.grey[400],
               ),
             ),
-            const SizedBox(height: 40),
+            const SizedBox(height: 30),
+            _buildProfilePictureGrid(),
           ],
         ),
       ),
